@@ -1,19 +1,28 @@
 # NomBra Infinity V5.0.0 — Infinity Forge
 
-This repository is the private source repository for NomBra Infinity V5.
+Private source repository for NomBra Infinity V5.
 
-The V5 source package includes a Nuitka-based native build pipeline, a separate Windows setup application, signed release-manifest verification, platform packaging workflows, and the red cobra application icon. The cobra icon is assigned to the compiled **NomBra application executable only**; it is intentionally not assigned to `NomBra-Setup.exe`.
+## Build and distribution
+NomBra is compiled on native GitHub Actions runners. End users receive only signed binary release assets, never this source repository. The Windows installer is a separate executable named `NomBra-Setup.exe`; it downloads the already-compiled Windows application, verifies its signature and checksum, asks for an installation directory, and installs it. The cobra icon is assigned only to the main application executable (`NomBra.exe`), never to the setup executable.
 
-## Build locally
+## Development
+- Python 3.12
+- Install the pinned build dependencies in `requirements-build.txt`
+- Run `python -m unittest discover -s tests -v`
+- Build the application with `python build/build_application.py`
+- Build the Windows setup with `python build/build_setup.py` on Windows
 
-Python 3.12 is recommended. Install the pinned dependencies from `requirements-runtime.txt` and `requirements-build.txt`, then run `python build/build_application.py`. On Windows, run `python build/build_setup.py` to build the separate installer.
-
-## Releases
-
-Builds are intended to run on native GitHub Actions runners for each target OS. The setup program downloads a compiled platform package and verifies its signed manifest and SHA-256 digest before installing it. It does not compile Python on the end user's machine.
+## GitHub release configuration
+See `docs/GITHUB_SETUP.md`. Keep the Ed25519 signing private key and GitHub publishing token in Actions secrets only. The public verification key is pinned in `installer/trusted_release_key.py`.
 
 ## Security
+- HTTPS certificate verification is mandatory.
+- Redirects are restricted to the original HTTPS host.
+- SSH uses AsyncSSH with strict known_hosts verification.
+- Dashboard binds to loopback by default and requires a session token.
+- Credentials are held in memory only in this preview.
+- Dangerous VM/process actions require exact-ID confirmation and are audited.
+- External Python plugins are disabled until signed plugin installation and sandboxing exist.
 
-Never commit release-signing private keys, GitHub tokens, credentials, or production secrets. See `SECURITY.md` and `docs/SECURITY.md` before configuring release automation.
-
-**Upload status:** This repository is being populated through the connected GitHub integration. The complete source archive remains available as a downloadable ZIP from the accompanying ChatGPT conversation until all source files and binary branding assets are committed.
+## Scope notice
+Provider features vary by hypervisor and version. In this build, Proxmox API inventory/selected lifecycle operations and Linux-over-SSH monitoring are implemented; vCenter host performance metrics, graphical console streaming, Docker/Kubernetes administration, backup orchestration, and multi-user remote access remain planned/incomplete. Do not expose this development dashboard to an untrusted network.
