@@ -16,9 +16,9 @@ jobs:
             platform: windows-x64
           - os: ubuntu-latest
             platform: linux-x64
-          - os: macos-14
+          - os: macos-15
             platform: macos-arm64
-          - os: macos-13
+          - os: macos-15-intel
             platform: macos-x64
     runs-on: ${{ matrix.os }}
     steps:
