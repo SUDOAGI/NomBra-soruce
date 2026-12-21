@@ -1,6 +1,7 @@
-name: Build and publish NomBra
+name: Build NomBra platform installers
 on:
   push:
+    branches: [main]
     tags: ['v*.*.*']
   workflow_dispatch:
 permissions:
@@ -21,32 +22,38 @@ jobs:
             platform: macos-x64
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Download source from GitHub
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
           cache: pip
           cache-dependency-path: requirements-build.txt
       - if: runner.os == 'Windows'
-        name: Render approved cobra SVG to Windows ICO
+        name: Generate cobra icon for main application only
         shell: pwsh
         run: |
           choco install imagemagick.app --no-progress -y
           magick -background none branding/nombra-logo.svg -define icon:auto-resize=256,128,64,48,32,16 branding/nombra.ico
-      - run: python -m pip install --requirement requirements-build.txt
-      - run: python -m unittest discover -s tests -v
-      - run: python build/build_application.py --platform ${{ matrix.platform }}
-      - if: runner.os == 'Windows'
-        run: python build/build_setup.py
+      - name: Install build dependencies
+        run: python -m pip install --requirement requirements-build.txt
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Compile NomBra application
+        run: python build/build_application.py --platform ${{ matrix.platform }}
+      - name: Compile platform setup installer
+        run: python build/build_setup.py --platform ${{ matrix.platform }}
       - uses: actions/upload-artifact@v4
         with:
-          name: nombrа-${{ matrix.platform }}
+          name: nombra-${{ matrix.platform }}
           path: build/release/*
           if-no-files-found: error
-          retention-days: 14
-  publish:
+          retention-days: 30
+  publish-binary-release:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') && vars.NOMBRA_RELEASES_REPO != ''
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -65,7 +72,7 @@ jobs:
           NOMBRA_RELEASE_SIGNING_KEY_B64: ${{ secrets.NOMBRA_RELEASE_SIGNING_KEY_B64 }}
           NOMBRA_RELEASES_REPO: ${{ vars.NOMBRA_RELEASES_REPO }}
         run: python scripts/create_release_manifest.py --release-dir release-artifacts --version "$GITHUB_REF_NAME"
-      - name: Publish binary-only release
+      - name: Publish precompiled assets to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.NOMBRA_RELEASES_TOKEN }}
           RELEASE_REPO: ${{ vars.NOMBRA_RELEASES_REPO }}

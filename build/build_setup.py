@@ -1,14 +1,33 @@
 from __future__ import annotations
-import os,shutil,subprocess,sys
+import argparse,os,plistlib,shutil,subprocess,sys,zipfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 def main():
-    if os.name!="nt":raise SystemExit("NomBra-Setup.exe must be compiled on a Windows runner.")
-    # Deliberately no --windows-icon-from-ico: the setup executable must not use the cobra app icon.
-    out=ROOT/"build"/"setup";rel=ROOT/"build"/"release";out.mkdir(parents=True,exist_ok=True);rel.mkdir(parents=True,exist_ok=True)
-    subprocess.run([sys.executable,"-m","nuitka","--mode=onefile","--windows-console-mode=disable","--output-dir="+str(out),"--output-filename=NomBra-Setup.exe","--include-package=installer","--include-package=cryptography",str(ROOT/"installer"/"installer_app.py")],cwd=ROOT,check=True)
-    exe=out/"NomBra-Setup.exe"
-    if not exe.is_file():raise SystemExit("Nuitka did not produce NomBra-Setup.exe")
-    shutil.copy2(exe,rel/"NomBra-Setup.exe")
-    print("Created NomBra-Setup.exe without cobra icon.")
+    p=argparse.ArgumentParser();p.add_argument("--platform",required=True,choices=["windows-x64","linux-x64","macos-arm64","macos-x64"]);a=p.parse_args()
+    if a.platform=="windows-x64" and os.name!="nt":raise SystemExit("Windows setup must be compiled on a Windows runner.")
+    if a.platform=="linux-x64" and not sys.platform.startswith("linux"):raise SystemExit("Linux setup must be compiled on a Linux runner.")
+    if a.platform.startswith("macos") and sys.platform!="darwin":raise SystemExit("macOS setup must be compiled on a macOS runner.")
+    out=ROOT/"build"/"setup";release=ROOT/"build"/"release";out.mkdir(parents=True,exist_ok=True);release.mkdir(parents=True,exist_ok=True)
+    filename="NomBra-Setup.exe" if a.platform=="windows-x64" else "NomBra-Setup"
+    command=[sys.executable,"-m","nuitka","--mode=onefile","--assume-yes-for-downloads","--output-dir="+str(out),"--output-filename="+filename,"--include-package=installer","--include-package=cryptography"]
+    if a.platform=="windows-x64":command.append("--windows-console-mode=disable")
+    command.append(str(ROOT/"installer"/"installer_app.py"))
+    subprocess.run(command,cwd=ROOT,check=True)
+    executable=out/filename
+    if not executable.is_file():raise SystemExit("Nuitka did not produce "+filename)
+    if a.platform=="windows-x64":
+        shutil.copy2(executable,release/"NomBra-Setup.exe")
+    elif a.platform=="linux-x64":
+        shutil.copy2(executable,release/"NomBra-Setup-Linux-x64");(release/"NomBra-Setup-Linux-x64").chmod(0o755)
+    else:
+        app=release/("NomBra-Setup-macOS-arm64.app" if a.platform.endswith("arm64") else "NomBra-Setup-macOS-x64.app")
+        macos=app/"Contents"/"MacOS";macos.mkdir(parents=True,exist_ok=True)
+        target=macos/"NomBra-Setup";shutil.copy2(executable,target);target.chmod(0o755)
+        info={"CFBundleName":"NomBra Setup","CFBundleDisplayName":"NomBra Setup","CFBundleIdentifier":"com.nombra.infinity.setup","CFBundleVersion":"5.0.0","CFBundlePackageType":"APPL","LSMinimumSystemVersion":"11.0"}
+        (app/"Contents"/"Info.plist").write_bytes(plistlib.dumps(info))
+        archive=release/("NomBra-Setup-macOS-arm64.zip" if a.platform.endswith("arm64") else "NomBra-Setup-macOS-x64.zip")
+        with zipfile.ZipFile(archive,"w",zipfile.ZIP_DEFLATED) as z:
+            for f in app.rglob("*"):
+                if f.is_file():z.write(f,f.relative_to(release).as_posix())
+    print("Created setup installer for",a.platform)
 if __name__=="__main__":main()
