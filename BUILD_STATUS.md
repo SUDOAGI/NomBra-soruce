@@ -1,15 +1,8 @@
 # NomBra V5 upload/build status
-
-This private repository contains the V5 source tree and GitHub Actions build definitions.
-
-Current state:
-- Source application: development preview.
-- GitHub CI: configured; must run and pass after upload.
-- Native compilation: runs on native hosted runners.
-- Setup executable: separate build target; cobra application icon is not assigned to the setup executable.
-- Cobra application icon: source vector is stored under branding; the binary ICO asset must be generated/validated by the Windows build pipeline before the app build can be considered complete.
-- Release signing: not configured until the publisher creates the Ed25519 key and stores the private key as an Actions secret.
-- Public binary releases: require a separate release repository and scoped publishing secret.
-- Live hypervisor integration and cross-platform release testing remain outstanding.
-
-Do not describe an untested build as a production-ready installer.
+Source, dashboard, providers, installer modules, tests, documentation and GitHub Actions workflows are committed in this private repository.
+- CI and native compilation workflows are configured but must be run and inspected before release.
+- Windows CI generates the cobra ICO from `branding/nombra-logo.svg` and passes it only to the main application Nuitka build.
+- The setup executable is built without a custom application icon.
+- Release signing remains unconfigured until the publisher generates a signing key and adds the private key as an Actions secret.
+- Binary publication requires a separate public release repository and a scoped GitHub publishing secret.
+- Live hypervisor tests, graphical console streaming, backup orchestration, multi-user management and full vCenter performance counters remain incomplete.
