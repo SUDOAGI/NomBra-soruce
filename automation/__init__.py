@@ -1,0 +1,1 @@
+"""Safe event-triggered automation primitives."""

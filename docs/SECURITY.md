@@ -1,0 +1,2 @@
+# Security design
+Keep the dashboard on 127.0.0.1 unless a separately reviewed remote deployment mode is configured. API routes require a random session token. TLS certificate verification and SSH known_hosts verification must remain enabled. Never commit signing keys, GitHub credentials or hypervisor secrets. Credentials in this development preview remain in memory for the current process; persistent encrypted credential vault integration is not yet implemented. Review action confirmations and audit events before production use.

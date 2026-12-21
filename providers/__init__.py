@@ -1,1 +1,1 @@
-"""Hypervisor provider adapters."""
+"""Provider registry and adapters."""

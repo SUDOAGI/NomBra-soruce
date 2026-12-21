@@ -1,1 +1,1 @@
-"""VM action policy and orchestration."""
+"""Virtual machine management controls."""

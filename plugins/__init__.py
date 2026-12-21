@@ -1,0 +1,1 @@
+"""NomBra plugin system. Third-party execution is disabled by default."""

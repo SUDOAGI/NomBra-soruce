@@ -1,0 +1,2 @@
+# Third-party software notices
+NomBra V5 uses pinned Python dependencies listed in requirements-runtime.txt, requirements-build.txt, requirements-test.txt and requirements-release.txt. Release packaging must publish the dependency lock data and an SBOM. Include corresponding upstream licence texts in every binary distribution. The Windows setup compiler is Inno Setup only if that optional installer build is enabled; the current Python setup UI is compiled separately by Nuitka.
