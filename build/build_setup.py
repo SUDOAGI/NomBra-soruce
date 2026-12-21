@@ -9,7 +9,8 @@ def main():
     if a.platform.startswith("macos") and sys.platform!="darwin":raise SystemExit("macOS setup must be compiled on a macOS runner.")
     out=ROOT/"build"/"setup";release=ROOT/"build"/"release";out.mkdir(parents=True,exist_ok=True);release.mkdir(parents=True,exist_ok=True)
     filename="NomBra-Setup.exe" if a.platform=="windows-x64" else "NomBra-Setup"
-    command=[sys.executable,"-m","nuitka","--mode=onefile","--assume-yes-for-downloads","--output-dir="+str(out),"--output-filename="+filename,"--include-package=installer","--include-package=cryptography"]
+    # Tkinter's Tcl/Tk runtime must be collected into the standalone setup program.
+    command=[sys.executable,"-m","nuitka","--mode=onefile","--assume-yes-for-downloads","--enable-plugin=tk-inter","--output-dir="+str(out),"--output-filename="+filename,"--include-package=installer","--include-package=cryptography"]
     if a.platform=="windows-x64":command.append("--windows-console-mode=disable")
     command.append(str(ROOT/"installer"/"installer_app.py"))
     subprocess.run(command,cwd=ROOT,check=True)
@@ -18,7 +19,7 @@ def main():
     if a.platform=="windows-x64":
         shutil.copy2(executable,release/"NomBra-Setup.exe")
     elif a.platform=="linux-x64":
-        shutil.copy2(executable,release/"NomBra-Setup-Linux-x64");(release/"NomBra-Setup-Linux-x64").chmod(0o755)
+        dest=release/"NomBra-Setup-Linux-x64";shutil.copy2(executable,dest);dest.chmod(0o755)
     else:
         app=release/("NomBra-Setup-macOS-arm64.app" if a.platform.endswith("arm64") else "NomBra-Setup-macOS-x64.app")
         macos=app/"Contents"/"MacOS";macos.mkdir(parents=True,exist_ok=True)
