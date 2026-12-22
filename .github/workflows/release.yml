@@ -5,9 +5,39 @@ on:
     tags: ['v*.*.*']
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
+
 jobs:
+  prepare-release:
+    runs-on: ubuntu-latest
+    outputs:
+      release_tag: ${{ steps.tag.outputs.value }}
+    steps:
+      - name: Choose release tag
+        id: tag
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            echo "value=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          else
+            echo "value=ci-$GITHUB_RUN_ID" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Create draft GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.tag.outputs.value }}
+        shell: bash
+        run: |
+          if ! gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+              gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" --title "NomBra Infinity $RELEASE_TAG" --notes "Automated multi-platform NomBra build."
+            else
+              gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft --prerelease --target "$GITHUB_SHA" --title "NomBra CI build ${GITHUB_SHA:0:12}" --notes "Automated multi-platform build from commit $GITHUB_SHA."
+            fi
+          fi
+
   build:
+    needs: prepare-release
     strategy:
       fail-fast: false
       matrix:
@@ -37,32 +67,69 @@ jobs:
         run: |
           choco install imagemagick.app --no-progress -y
           magick -background none branding/nombra-logo.svg -define icon:auto-resize=256,128,64,48,32,16 branding/nombra.ico
+      - if: matrix.platform == 'macos-x64'
+        name: Prepare static OpenSSL for Intel Mac cryptography
+        shell: bash
+        run: |
+          brew install openssl@3
+          OPENSSL_PREFIX="$(brew --prefix openssl@3)"
+          test -f "$OPENSSL_PREFIX/lib/libssl.a"
+          test -f "$OPENSSL_PREFIX/lib/libcrypto.a"
+          echo "OPENSSL_DIR=$OPENSSL_PREFIX" >> "$GITHUB_ENV"
+          echo "OPENSSL_STATIC=1" >> "$GITHUB_ENV"
       - name: Install build dependencies
-        run: python -m pip install --requirement requirements-build.txt
+        shell: bash
+        run: |
+          if [[ "${{ matrix.platform }}" == "macos-x64" ]]; then
+            python -m pip install --no-cache-dir --no-binary=cryptography --requirement requirements-build.txt
+            CRYPTO_EXT="$(python -c 'from cryptography.hazmat.bindings import _rust; print(_rust.__file__)')"
+            otool -L "$CRYPTO_EXT" | tee /tmp/cryptography-deps.txt
+            if grep -E 'lib(ssl|crypto)([.]|[-]).*dylib' /tmp/cryptography-deps.txt; then
+              echo "cryptography still dynamically links to OpenSSL; refusing to ship a non-portable Intel build."
+              exit 1
+            fi
+          else
+            python -m pip install --requirement requirements-build.txt
+          fi
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
       - name: Compile NomBra application
         run: python build/build_application.py --platform ${{ matrix.platform }}
       - name: Compile platform setup installer
         run: python build/build_setup.py --platform ${{ matrix.platform }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: nombra-${{ matrix.platform }}
-          path: build/release/*
-          if-no-files-found: error
-          retention-days: 30
+      - name: Upload platform binaries to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare-release.outputs.release_tag }}
+        shell: bash
+        run: |
+          test -n "$(ls -A build/release)"
+          gh release upload "$RELEASE_TAG" build/release/* --repo "$GITHUB_REPOSITORY" --clobber
+
+  finalize-source-release:
+    needs: [prepare-release, build]
+    if: needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish source-repository build release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare-release.outputs.release_tag }}
+        run: gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+
   publish-binary-release:
-    needs: build
+    needs: [prepare-release, build, finalize-source-release]
     if: startsWith(github.ref, 'refs/tags/v') && vars.NOMBRA_RELEASES_REPO != ''
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          path: release-artifacts
-          merge-multiple: true
+      - name: Download assets from the source GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare-release.outputs.release_tag }}
+        run: |
+          mkdir -p release-artifacts
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir release-artifacts
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -72,11 +139,17 @@ jobs:
           NOMBRA_RELEASE_SIGNING_KEY_B64: ${{ secrets.NOMBRA_RELEASE_SIGNING_KEY_B64 }}
           NOMBRA_RELEASES_REPO: ${{ vars.NOMBRA_RELEASES_REPO }}
         run: python scripts/create_release_manifest.py --release-dir release-artifacts --version "$GITHUB_REF_NAME"
-      - name: Publish precompiled assets to GitHub Releases
+      - name: Publish signed assets to the configured releases repository
         env:
           GH_TOKEN: ${{ secrets.NOMBRA_RELEASES_TOKEN }}
           RELEASE_REPO: ${{ vars.NOMBRA_RELEASES_REPO }}
           TAG: ${{ github.ref_name }}
+        shell: bash
         run: |
           test -n "$GH_TOKEN" && test -n "$RELEASE_REPO"
-          gh release create "$TAG" release-artifacts/* --repo "$RELEASE_REPO" --title "NomBra Infinity $TAG" --notes-file CHANGELOG.md
+          if gh release view "$TAG" --repo "$RELEASE_REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-artifacts/* --repo "$RELEASE_REPO" --clobber
+            gh release edit "$TAG" --repo "$RELEASE_REPO" --title "NomBra Infinity $TAG" --notes-file CHANGELOG.md
+          else
+            gh release create "$TAG" release-artifacts/* --repo "$RELEASE_REPO" --title "NomBra Infinity $TAG" --notes-file CHANGELOG.md
+          fi
