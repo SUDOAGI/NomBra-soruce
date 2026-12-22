@@ -17,6 +17,10 @@ Use the matching platform setup asset from the latest stable release:
 
 The setup program downloads and verifies the matching application archive before installing it.
 
+## First launch and credential vault
+
+The dashboard uses a local session token and binds to loopback by default. Open Settings and initialise the credential vault with a strong passphrase before saving infrastructure credentials. The vault passphrase is not stored. The vault is locked whenever NomBra restarts; unlock it again to use saved connections. Losing the passphrase means saved credentials cannot be recovered.
+
 ## Source preview
 
-For development, use Python 3.12, install `requirements-runtime.txt`, and run `python main.py --demo`. Real provider connections require correctly configured least-privilege credentials and verified SSH known_hosts entries.
+For development, use Python 3.12, install `requirements-runtime.txt`, and run `python main.py --demo`. Real provider connections require correctly configured least-privilege credentials and independently verified SSH known_hosts entries.

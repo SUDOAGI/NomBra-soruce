@@ -33,6 +33,7 @@ class DashboardServer:
                     return self.reply(200,file.read_bytes(),typ)
                 if not self.auth():return self.reply(401,{"error":"Session authentication required"})
                 try:
+                    if path=="/api/vault/status":return self.reply(200,{"initialized":owner.service.vault.is_initialized(),"unlocked":owner.service.vault.is_unlocked})
                     if path=="/api/health":return self.reply(200,{"ok":True,"version":VERSION})
                     if path=="/api/overview":return self.reply(200,owner.service.overview())
                     if path=="/api/hosts":return self.reply(200,owner.service.store.hosts())
@@ -44,7 +45,7 @@ class DashboardServer:
                     if path.startswith("/api/processes/"):
                         hid=path.rsplit("/",1)[-1];h=owner.service.store.host(hid)
                         if not h or h["provider"]!="linux_ssh":return self.reply(400,{"error":"Linux SSH host required"})
-                        c=dict(owner.service.credentials.get(hid,{}));c.setdefault("known_hosts",str(owner.service.known_hosts))
+                        c=owner.service._credentials_for(hid);c.setdefault("known_hosts",str(owner.service.known_hosts))
                         return self.reply(200,get_provider("linux_ssh").list_processes(h,c))
                     if path.startswith("/api/logs/"):
                         hid=path.rsplit("/",1)[-1];h=owner.service.store.host(hid)
@@ -57,6 +58,17 @@ class DashboardServer:
                 if not self.auth():return self.reply(401,{"error":"Session authentication required"})
                 try:
                     path=urllib.parse.urlsplit(self.path).path;body=self.body()
+                    if path=="/api/vault/initialize":
+                        owner.service.vault.initialize(body.get("passphrase",""))
+                        for hid,credentials in owner.service.credentials.items():owner.service.vault.set(hid,credentials)
+                        owner.service.store.audit("local","vault.initialize","credential-vault","success");return self.reply(200,{"initialized":True,"unlocked":True})
+                    if path=="/api/vault/unlock":
+                        owner.service.vault.unlock(body.get("passphrase",""))
+                        for hid,credentials in owner.service.credentials.items():
+                            merged=owner.service.vault.get(hid);merged.update(credentials);owner.service.vault.set(hid,merged)
+                        owner.service.store.audit("local","vault.unlock","credential-vault","success");return self.reply(200,{"unlocked":True})
+                    if path=="/api/vault/lock":
+                        owner.service.credentials.clear();owner.service.vault.lock();owner.service.store.audit("local","vault.lock","credential-vault","success");return self.reply(200,{"unlocked":False})
                     if path=="/api/hosts":return self.reply(201,owner.service.register_host(body))
                     if path=="/api/refresh-all":return self.reply(200,{"scheduled":owner.service.refresh_all()})
                     if path.startswith("/api/hosts/") and path.endswith("/connect"):
@@ -64,7 +76,11 @@ class DashboardServer:
                     if path.startswith("/api/hosts/") and path.endswith("/refresh"):
                         hid=path.split("/")[-2];return self.reply(200,owner.service.refresh_host(hid))
                     if path.startswith("/api/hosts/") and path.endswith("/remove"):
-                        hid=path.split("/")[-2];owner.service.credentials.pop(hid,None);owner.service.store.delete_host(hid);return self.reply(200,{"removed":True})
+                        hid=path.split("/")[-2]
+                        if owner.service.vault.is_initialized() and not owner.service.vault.is_unlocked:raise ValueError("Unlock the credential vault before removing a host")
+                        owner.service.credentials.pop(hid,None)
+                        if owner.service.vault.is_unlocked:owner.service.vault.delete(hid)
+                        owner.service.store.delete_host(hid);return self.reply(200,{"removed":True})
                     if path.startswith("/api/alerts/") and path.endswith("/acknowledge"):
                         owner.service.store.ack_alert(int(path.split("/")[-2]));return self.reply(200,{"acknowledged":True})
                     if path.startswith("/api/vms/") and path.endswith("/action"):
@@ -72,7 +88,7 @@ class DashboardServer:
                         hid=body.get("host_id");vmid=body.get("vm_id");action=body.get("action");h=owner.service.store.host(hid)
                         if not h:raise ValueError("Host not found")
                         validate(h["provider"],action,str(vmid),body.get("confirmation"))
-                        c=owner.service.credentials.get(hid,{})
+                        c=owner.service._credentials_for(hid)
                         result=get_provider(h["provider"]).vm_action(h,c,str(vmid),action);owner.service.store.audit("local","vm."+action,f"{hid}/{vmid}","requested")
                         return self.reply(200,{"result":result})
                     if path.startswith("/api/processes/") and path.endswith("/terminate"):

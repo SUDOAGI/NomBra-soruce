@@ -50,7 +50,13 @@ class Store:
     def vms_for(self,hid):
         with self.lock:return [dict(r) for r in self.db.execute("SELECT * FROM vms WHERE host_id=? ORDER BY name",(hid,)).fetchall()]
     def add_alert(self,hid,severity,title,message):
-        with self.lock,self.db:self.db.execute("INSERT INTO alerts(host_id,severity,title,message,created_at) VALUES(?,?,?,?,?)",(hid,severity,title,message,time.time()))
+        with self.lock,self.db:
+            existing=self.db.execute("SELECT id FROM alerts WHERE host_id IS ? AND title=? AND acknowledged=0 ORDER BY created_at DESC LIMIT 1",(hid,title)).fetchone()
+            if existing:
+                self.db.execute("UPDATE alerts SET severity=?,message=? WHERE id=?",(severity,message,existing["id"]))
+                return int(existing["id"])
+            cursor=self.db.execute("INSERT INTO alerts(host_id,severity,title,message,created_at) VALUES(?,?,?,?,?)",(hid,severity,title,message,time.time()))
+            return int(cursor.lastrowid)
     def alerts(self):
         with self.lock:return [dict(r) for r in self.db.execute("SELECT * FROM alerts ORDER BY created_at DESC LIMIT 200").fetchall()]
     def ack_alert(self,aid):
