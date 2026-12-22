@@ -6,7 +6,6 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
-
 jobs:
   prepare-release:
     runs-on: ubuntu-latest
@@ -35,7 +34,6 @@ jobs:
               gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft --prerelease --target "$GITHUB_SHA" --title "NomBra CI build ${GITHUB_SHA:0:12}" --notes "Automated multi-platform build from commit $GITHUB_SHA."
             fi
           fi
-
   build:
     needs: prepare-release
     strategy:
@@ -52,7 +50,7 @@ jobs:
             platform: macos-x64
     runs-on: ${{ matrix.os }}
     steps:
-      - name: Download source from GitHub
+      - name: Checkout source code
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -97,33 +95,32 @@ jobs:
         run: python build/build_application.py --platform ${{ matrix.platform }}
       - name: Compile platform setup installer
         run: python build/build_setup.py --platform ${{ matrix.platform }}
-      - name: Upload platform binaries to GitHub Release
+      - name: Smoke-test the compiled setup executable
+        shell: bash
+        run: |
+          if [[ "${{ matrix.platform }}" == "windows-x64" ]]; then
+            build/setup/NomBra-Setup.exe --self-test
+          else
+            build/setup/NomBra-Setup --self-test
+          fi
+      - name: Upload platform binaries to the draft GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.prepare-release.outputs.release_tag }}
         shell: bash
         run: |
-          test -n "$(ls -A build/release)"
+          test -n "$(find build/release -maxdepth 1 -type f -print -quit)"
           gh release upload "$RELEASE_TAG" build/release/* --repo "$GITHUB_REPOSITORY" --clobber
-
-  finalize-source-release:
+  sign-release-manifest:
     needs: [prepare-release, build]
-    if: needs.build.result == 'success'
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - name: Publish source-repository build release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.prepare-release.outputs.release_tag }}
-        run: gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false
-
-  publish-binary-release:
-    needs: [prepare-release, build, finalize-source-release]
-    if: startsWith(github.ref, 'refs/tags/v') && vars.NOMBRA_RELEASES_REPO != ''
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Download assets from the source GitHub Release
+      - name: Checkout source code
+        uses: actions/checkout@v4
+      - name: Download binaries from this repository's draft release
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.prepare-release.outputs.release_tag }}
@@ -133,23 +130,55 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install --requirement requirements-release.txt
-      - name: Sign release manifest
+      - name: Install release signing dependency
+        run: python -m pip install --requirement requirements-release.txt
+      - name: Create signed stable manifest
         env:
           NOMBRA_RELEASE_SIGNING_KEY_B64: ${{ secrets.NOMBRA_RELEASE_SIGNING_KEY_B64 }}
-          NOMBRA_RELEASES_REPO: ${{ vars.NOMBRA_RELEASES_REPO }}
-        run: python scripts/create_release_manifest.py --release-dir release-artifacts --version "$GITHUB_REF_NAME"
-      - name: Publish signed assets to the configured releases repository
+        run: |
+          test -n "$NOMBRA_RELEASE_SIGNING_KEY_B64" || { echo "Add the NOMBRA_RELEASE_SIGNING_KEY_B64 Actions secret before creating a version tag."; exit 1; }
+          python scripts/create_release_manifest.py --release-dir release-artifacts --version "$GITHUB_REF_NAME" --repository "$GITHUB_REPOSITORY"
+      - name: Upload signed manifest to the draft release
         env:
-          GH_TOKEN: ${{ secrets.NOMBRA_RELEASES_TOKEN }}
-          RELEASE_REPO: ${{ vars.NOMBRA_RELEASES_REPO }}
-          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare-release.outputs.release_tag }}
+        run: gh release upload "$RELEASE_TAG" release-artifacts/latest.json release-artifacts/latest.json.sig --repo "$GITHUB_REPOSITORY" --clobber
+  finalize-source-release:
+    needs: [prepare-release, build, sign-release-manifest]
+    if: always() && needs.build.result == 'success' && (needs.sign-release-manifest.result == 'success' || needs.sign-release-manifest.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish GitHub Release after all required assets pass validation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare-release.outputs.release_tag }}
+        run: gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+  verify-release:
+    needs: [prepare-release, build, sign-release-manifest, finalize-source-release]
+    if: always() && needs.finalize-source-release.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify every expected release asset is published
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare-release.outputs.release_tag }}
         shell: bash
         run: |
-          test -n "$GH_TOKEN" && test -n "$RELEASE_REPO"
-          if gh release view "$TAG" --repo "$RELEASE_REPO" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-artifacts/* --repo "$RELEASE_REPO" --clobber
-            gh release edit "$TAG" --repo "$RELEASE_REPO" --title "NomBra Infinity $TAG" --notes-file CHANGELOG.md
-          else
-            gh release create "$TAG" release-artifacts/* --repo "$RELEASE_REPO" --title "NomBra Infinity $TAG" --notes-file CHANGELOG.md
+          names="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+          required=(
+            "NomBra-Windows-x64.zip"
+            "NomBra-Setup.exe"
+            "NomBra-Linux-x64.tar.gz"
+            "NomBra-Setup-Linux-x64"
+            "NomBra-macOS-arm64.zip"
+            "NomBra-Setup-macOS-arm64.zip"
+            "NomBra-macOS-x64.zip"
+            "NomBra-Setup-macOS-x64.zip"
+          )
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            required+=("latest.json" "latest.json.sig")
           fi
+          for asset in "${required[@]}"; do
+            grep -Fxq "$asset" <<< "$names" || { echo "Missing release asset: $asset"; exit 1; }
+          done
+          echo "All ${#required[@]} required release assets are published."

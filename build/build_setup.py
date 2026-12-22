@@ -30,5 +30,8 @@ def main():
         with zipfile.ZipFile(archive,"w",zipfile.ZIP_DEFLATED) as z:
             for f in app.rglob("*"):
                 if f.is_file():z.write(f,f.relative_to(release).as_posix())
+        # The app bundle is already inside the ZIP. Remove the directory so
+        # the release uploader receives files only.
+        shutil.rmtree(app)
     print("Created setup installer for",a.platform)
 if __name__=="__main__":main()

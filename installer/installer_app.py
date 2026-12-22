@@ -7,7 +7,7 @@ from installer.archive_utils import safe_extract_zip,sha256_file
 from installer.network_security import validate_release_url
 from installer.release_manifest import verify_manifest
 from installer.trusted_release_key import PUBLIC_KEY_B64
-REPO="SUDOAGI/NomBra-Releases"
+REPO="SUDOAGI/NomBra-soruce"
 MANIFEST=f"https://github.com/{REPO}/releases/latest/download/latest.json"
 SIGNATURE=f"https://github.com/{REPO}/releases/latest/download/latest.json.sig"
 ALLOWED_REDIRECTS={"github.com","release-assets.githubusercontent.com","objects.githubusercontent.com"}
@@ -92,5 +92,28 @@ class Installer(tk.Tk):
         self.destroy()
     def failed(self,e):
         self.progress.stop();self.button.configure(state="normal");self.status.set("Installation failed.");messagebox.showerror("Installation failed",e)
-def main():Installer().mainloop()
-if __name__=="__main__":main()
+def self_test():
+    """Smoke-test the compiled setup program without opening its GUI."""
+    try:
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+        public_key=base64.b64decode(PUBLIC_KEY_B64,validate=True)
+        if len(public_key)!=32:
+            raise ValueError("Pinned release public key must be exactly 32 bytes")
+        Ed25519PublicKey.from_public_bytes(public_key)
+        current=platform_key()
+        validate_release_url(MANIFEST)
+        validate_release_url(SIGNATURE)
+        print("NomBra Setup self-test passed for "+current)
+        return 0
+    except Exception as exc:
+        print("NomBra Setup self-test failed: "+str(exc),file=sys.stderr)
+        return 2
+
+def main():
+    if "--self-test" in sys.argv[1:]:
+        return self_test()
+    Installer().mainloop()
+    return 0
+
+if __name__=="__main__":
+    raise SystemExit(main())

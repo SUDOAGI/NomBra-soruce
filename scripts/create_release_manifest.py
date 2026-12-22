@@ -8,7 +8,7 @@ def digest(p):
         for b in iter(lambda:f.read(1024*1024),b""):h.update(b)
     return h.hexdigest()
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument("--release-dir",type=Path,default=Path("build/release"));parser.add_argument("--version",required=True);parser.add_argument("--repository",default=os.getenv("NOMBRA_RELEASES_REPO","SUDOAGI/NomBra-Releases"));args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument("--release-dir",type=Path,default=Path("build/release"));parser.add_argument("--version",required=True);parser.add_argument("--repository",default=os.getenv("GITHUB_REPOSITORY","SUDOAGI/NomBra-soruce"));args=parser.parse_args()
     match=re.fullmatch(r"v?(\d+\.\d+\.\d+)",args.version)
     if not match:raise SystemExit("Version must be MAJOR.MINOR.PATCH")
     encoded=os.environ.get("NOMBRA_RELEASE_SIGNING_KEY_B64","")
@@ -22,7 +22,7 @@ def main():
             if not (args.release_dir/required).is_file():raise SystemExit("Missing release asset "+required)
         app=args.release_dir/name;setup=args.release_dir/setups[platform]
         platforms[platform]={"asset":name,"url":f"https://github.com/{args.repository}/releases/download/{tag}/{name}","size":app.stat().st_size,"sha256":digest(app),"setup_asset":setup.name,"setup_size":setup.stat().st_size,"setup_sha256":digest(setup)}
-    manifest={"schema_version":1,"product":"NomBra Infinity","version":match.group(1),"channel":"stable","release_repository":args.repository,"source_repository":"SUDOAGI/NomBra-soruce","platforms":platforms}
+    manifest={"schema_version":1,"product":"NomBra Infinity","version":match.group(1),"channel":"stable","release_repository":args.repository,"source_repository":args.repository,"platforms":platforms}
     raw=(json.dumps(manifest,sort_keys=True,indent=2)+"\n").encode("utf-8")
     (args.release_dir/"latest.json").write_bytes(raw);(args.release_dir/"latest.json.sig").write_text(base64.b64encode(private.sign(raw)).decode("ascii")+"\n",encoding="ascii")
 if __name__=="__main__":main()

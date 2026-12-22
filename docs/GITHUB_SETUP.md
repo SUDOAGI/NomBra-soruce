@@ -1,11 +1,20 @@
 # GitHub release setup
-1. Keep this repository private.
-2. Create a separate public binary-only repository named `SUDOAGI/NomBra-Releases`.
-3. Generate the release signing key locally: `python scripts/generate_release_keys.py`.
-4. Commit the generated public key file `installer/trusted_release_key.py` to this private repository.
-5. Add the private key contents as Actions secret `NOMBRA_RELEASE_SIGNING_KEY_B64`.
-6. Create a narrowly scoped GitHub token or GitHub App token with contents:write only for the release repository; store it as `NOMBRA_RELEASES_TOKEN`.
-7. Set Actions repository variable `NOMBRA_RELEASES_REPO=SUDOAGI/NomBra-Releases`.
-8. Protect `main` and release tags. Require CI success before release.
-9. Create a version tag only after native builds and install tests pass.
-Never put the private signing key or publishing token in the repository or installer.
+
+This repository publishes both source code and binary releases. The installer downloads from this same repository, so no second releases repository, publishing token, or repository variable is required.
+
+## One-time signing configuration
+
+1. The public Ed25519 verification key is pinned in `installer/trusted_release_key.py`.
+2. Keep the matching private key outside the repository. For this release-key setup, use the private-key file supplied to the repository owner; do not commit it, upload it as a workflow artifact, or put it in an issue.
+3. In GitHub, open **Settings → Secrets and variables → Actions → New repository secret**.
+4. Create the secret named `NOMBRA_RELEASE_SIGNING_KEY_B64` and paste the single-line Base64 contents of the private-key file as its value.
+5. Confirm that the public key in `installer/trusted_release_key.py` and the private key secret are a matching pair. The release workflow signs the stable release manifest using the secret.
+
+## Publishing
+
+- Push ordinary commits to `main` to run tests and create a prerelease build. CI prereleases are not accepted by the installer.
+- Once all four native build targets and the compiled-installer smoke tests pass, create and push a semantic version tag such as `v5.0.1`.
+- The workflow builds and uploads all eight app/setup assets to a draft release, signs `latest.json`, uploads the manifest and signature, then publishes the release only after those steps succeed.
+- The installer fetches `latest.json` and `latest.json.sig` from this repository's latest stable GitHub Release. Make this repository public before distributing the installer to users without repository access.
+
+Protect `main` and release tags. Require CI success for changes to release/build logic. Never put the private signing key or hypervisor credentials into source control.
