@@ -22,3 +22,5 @@ Thumbs.db
 .nombra/
 *.b64
 release-signing-key*
+
+NomBra_RELEASE_SIGNING_KEY_B64.txt
